@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cafés de Village × Le Rustique</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',sans-serif; background:#1a0a00; color:#eee; display:flex; flex-direction:column; height:100vh; }
+
+  #header {
+    background:linear-gradient(135deg,#3d1a00,#5c2800);
+    padding:10px 18px;
+    display:flex; align-items:center; gap:14px;
+    box-shadow:0 2px 12px rgba(0,0,0,0.6); flex-shrink:0; flex-wrap:wrap;
+  }
+  .logo { font-size:2rem; }
+  #header h1 { font-size:1.05rem; font-weight:700; color:#f5c842; line-height:1.2; }
+  #header p { font-size:0.74rem; color:#c9956a; margin-top:2px; }
+
+  #legend {
+    display:flex; gap:10px; margin-left:auto; flex-wrap:wrap; align-items:center;
+  }
+  .leg-item { display:flex; align-items:center; gap:6px; font-size:0.74rem; white-space:nowrap; }
+  .leg-dot { width:16px; height:16px; border-radius:50%; flex-shrink:0; display:flex; align-items:center; justify-content:center; font-size:9px; }
+  .leg-square { width:16px; height:16px; border-radius:3px; flex-shrink:0; }
+
+  #map { flex:1; }
+
+  #loading {
+    position:fixed; inset:0;
+    background:rgba(26,10,0,0.94);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    z-index:9999; gap:14px;
+  }
+  #loading h2 { color:#f5c842; font-size:1.1rem; }
+  #progress-bar { width:320px; height:8px; background:#3d1a00; border-radius:4px; overflow:hidden; }
+  #progress-fill { height:100%; background:linear-gradient(90deg,#f5c842,#e8872a); width:0%; transition:width 0.2s; border-radius:4px; }
+  #progress-text { color:#c9956a; font-size:0.83rem; }
+
+  #panel {
+    position:absolute; bottom:16px; left:10px; z-index:1000;
+    background:rgba(26,10,0,0.93); border:1px solid #5c2800;
+    border-radius:10px; padding:12px 14px; width:268px;
+    backdrop-filter:blur(6px);
+  }
+  #panel h3 { font-size:0.82rem; color:#f5c842; margin-bottom:8px; }
+  .panel-section { margin-bottom:10px; }
+  .panel-section h4 { font-size:0.7rem; color:#c9956a; text-transform:uppercase; letter-spacing:.5px; margin-bottom:4px; border-bottom:1px solid #3d1a00; padding-bottom:3px; }
+  .panel-rows { font-size:0.74rem; line-height:1.7; max-height:150px; overflow-y:auto; }
+  .panel-rows::-webkit-scrollbar { width:3px; }
+  .panel-rows::-webkit-scrollbar-thumb { background:#5c2800; border-radius:2px; }
+
+  .row-item {
+    display:flex; justify-content:space-between; align-items:center;
+    padding:2px 0; border-bottom:1px solid #2a1000;
+  }
+  .row-name { color:#e5e7eb; font-weight:600; }
+  .row-sub { color:#9ca3af; font-size:0.67rem; }
+  .dist-badge { font-weight:700; margin-left:6px; white-space:nowrap; font-size:0.8rem; }
+  .reseau-tag { background:#a855f7; color:white; font-size:0.58rem; font-weight:700; padding:1px 5px; border-radius:6px; margin-left:3px; }
+</style>
+</head>
+<body>
+
+<div id="header">
+  <span class="logo">🧀</span>
+  <div>
+    <h1>Cafés de Village × Le Rustique</h1>
+    <p>Proximité des cafés aux fromageries Compagnie des Fromages &amp; RichesMonts</p>
+  </div>
+  <div id="legend">
+    <div class="leg-item">
+      <div class="leg-dot" style="background:#f5c842;border:2px solid #e8872a;font-size:11px">🧀</div>
+      Fromagerie Le Rustique
+    </div>
+    <div class="leg-item">
+      <div class="leg-dot" style="background:#a855f7;border:2px solid #d8b4fe">★</div>
+      Café du réseau
+    </div>
+    <div class="leg-item"><div class="leg-dot" style="background:#22c55e"></div>&lt; 20 km</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#eab308"></div>20–50 km</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#f97316"></div>50–100 km</div>
+    <div class="leg-item"><div class="leg-dot" style="background:#ef4444"></div>&gt; 100 km</div>
+  </div>
+</div>
+
+<div id="map"></div>
+
+<div id="panel">
+  <h3>☕ Cafés les plus proches d'une fromagerie</h3>
+  <div class="panel-section">
+    <h4>★ Cafés du réseau</h4>
+    <div class="panel-rows" id="panel-reseau">Chargement…</div>
+  </div>
+  <div class="panel-section">
+    <h4>Top 10 — tous cafés</h4>
+    <div class="panel-rows" id="panel-all">Chargement…</div>
+  </div>
+</div>
+
+<div id="loading">
+  <span style="font-size:2.5rem">🧀</span>
+  <h2>Géolocalisation des villages…</h2>
+  <div id="progress-bar"><div id="progress-fill"></div></div>
+  <div id="progress-text">Démarrage…</div>
+</div>
+
+<script>
+// ── Fromageries Le Rustique / CF&R ──
+const fromageries = [
+  {
+    name:"Fromagerie de Pacé",
+    detail:"Camembert & Coulommiers Le Rustique",
+    lat:48.434, lng:0.056,
+    dept:"Orne (61)"
+  },
+  {
+    name:"Fromagerie de Bénestroff",
+    detail:"Tomme Fruitée Le Rustique",
+    lat:48.876, lng:6.749,
+    dept:"Moselle (57)"
+  },
+  {
+    name:"Fromagerie de Vire-Normandie",
+    detail:"Fromages à pâte molle",
+    lat:48.840, lng:-0.889,
+    dept:"Calvados (14)"
+  },
+  {
+    name:"Fromagerie de Ducey-les-Chéris",
+    detail:"Camembert & Brie Cœur de Lion",
+    lat:48.586, lng:-1.287,
+    dept:"Manche (50)"
+  },
+  {
+    name:"Fromagerie de Brioude",
+    detail:"Site de production Auvergne",
+    lat:45.293, lng:3.383,
+    dept:"Haute-Loire (43)"
+  },
+  {
+    name:"Fromagerie de Saint-Trivier-de-Courtes",
+    detail:"Site de production Ain",
+    lat:46.441, lng:5.076,
+    dept:"Ain (01)"
+  },
+  {
+    name:"Fromagerie de Vigneulles-lès-Hattonchâtel",
+    detail:"Site de production Lorraine",
+    lat:48.994, lng:5.710,
+    dept:"Meuse (55)"
+  },
+  {
+    name:"Siège social CF&R",
+    detail:"Courbevoie — direction générale",
+    lat:48.897, lng:2.253,
+    dept:"Hauts-de-Seine (92)",
+    siege:true
+  }
+];
+
+// ── Villages [nom, dept, réseau?] ──
+const villages = [
+  ["Thodure","38",false],["Cottance","42",true],["Pouilly-Les-Feurs","42",false],
+  ["Priay","01",false],["Thelis-La-Combe","42",false],["Laboule","07",false],
+  ["Chatillon","03",false],["Le Périer","38",false],["Saint-sauveur-gouvernet","26",false],
+  ["Riotord","43",true],["Neuveglise sur Truyère","15",false],["Orzilhac","43",false],
+  ["Les Echelles","73",false],["Saint-Laure","63",false],["Bresnay","03",false],
+  ["Tiranges","43",false],["Parves-Et-Nattages","01",true],["Marcillat","63",false],
+  ["Thélus","62",false],["Champcella","05",false],["Boulages","10",false],
+  ["Ferreux Quincey","10",false],["Contrisson","55",false],["Dalem","57",false],
+  ["La Neuville Aux Joutes","08",false],["Moriville","88",true],["Trigny","51",false],
+  ["Rigny le Ferron","10",false],["Saint-Clément","54",false],["Folkling","57",false],
+  ["Luttange","57",false],["Técou","81",false],["Saleich","31",false],
+  ["Caillac","46",false],["Montferrier","09",false],["Vaylats","46",false],
+  ["Vieussan","34",false],["Caumont","09",false],["Lacrouzette","81",false],
+  ["Lortet","65",false],["Saint-Izaire","12",false],["Gignac","46",false],
+  ["Cadalen","81",true],["Marnhagues-et-Latour","12",true],["Saint-Paul-sur-Save","31",false],
+  ["Sénergues","12",true],["Saint-Sever-de-Rustan","65",false],["Thil","31",false],
+  ["Ceaux","50",true],["La Frenaye","76",false],["Denestanville","76",false],
+  ["Incarville","27",false],["Auzouville sur Ry","76",false],["Sainte-Marie-Du-Mont","50",false],
+  ["Pressagny-L'Orgueilleux","27",false],["Glanges","87",false],["Granzay-Gript","79",false],
+  ["Châtelus-Malvaleix","23",false],["Villognon","16",true],["Rilhac Lastours","87",false],
+  ["Lapleau","19",false],["Cressat","23",false],["Champs Romain","24",false],
+  ["Siorac de Ribérac","24",false],["Navailles Angos","64",false],["Lestiac-sur-Garonne","33",false],
+  ["Saint-Remy-sur-Lidoire","24",false],["Bosdarros","64",false],["Sarran","19",false],
+  ["Vouleme","86",false],["Brach","33",false],["Mévoisins","28",false],
+  ["Pontgouin","28",false],["La Chapelle Saint André","58",false],["Mercey-le-Grand","25",false],
+  ["Lurcy le Bourg","58",false],["Menou","58",false],["Montcenis","71",false],
+  ["Montholier","39",false],["Dracy-Lès-Couches","71",false],["Froideconche","70",false],
+  ["Senozan","71",false],["Bellechaume","89",false],["Goulien","29",false],
+  ["Plougras","22",false],["Saint Connan","22",false],["L'Hermitage Lorge","22",false],
+  ["Saint Martin sur Oust","56",false],["Saint-Gerand","56",false],["Grâce-Uzel","22",false],
+  ["Curzon","85",false],["Angrie","49",false],["Saint-Vincent-des-Landes","44",false],
+  ["Champagné les Marais","85",false],["Neuilly le Vendin","53",false],["Malville","44",false],
+  ["Aviré","49",false],["Corpe","85",true],["Nogent Le Bernard","72",true],
+  ["Ancinnes","72",false],["Les Molières","91",false],
+  // nouveaux
+  ["Miribel les Echelles","38",true],["Oyeu","38",true],["Léré","18",true],
+  ["Aspin-en-Lavedan","65",true],["Cherré","72",true],["Bon-Repose-sur-Blavet","22",true],
+  ["Menthonnex-en-Bornes","74",true],["Canaules-et-Argentières","30",true],
+  ["Saint-Andeux","21",true],["Chaumont","52",true],["Charleville-Mézières","08",true],
+  ["Listrac-Médoc","33",true],
+];
+
+// ── Utils ──
+function haversine(lat1,lng1,lat2,lng2){
+  const R=6371,dLat=(lat2-lat1)*Math.PI/180,dLng=(lng2-lng1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function nearest(lat,lng){
+  let best=null,bestDist=Infinity;
+  for(const f of fromageries){
+    const d=haversine(lat,lng,f.lat,f.lng);
+    if(d<bestDist){bestDist=d;best=f;}
+  }
+  return {fromagerie:best,dist:Math.round(bestDist)};
+}
+function colorDist(d){
+  if(d<20)return'#22c55e';if(d<50)return'#eab308';if(d<100)return'#f97316';return'#ef4444';
+}
+
+function makeCafeIcon(dist,reseau){
+  const c=colorDist(dist);
+  if(reseau) return L.divIcon({
+    html:`<div style="background:#a855f7;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 0 0 3px ${c},0 2px 8px rgba(0,0,0,0.7);border:2px solid #d8b4fe">★</div>`,
+    className:'',iconSize:[28,28],iconAnchor:[14,14],popupAnchor:[0,-16]
+  });
+  return L.divIcon({
+    html:`<div style="background:${c};width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;box-shadow:0 2px 5px rgba(0,0,0,0.6);border:2px solid rgba(255,255,255,0.15)">☕</div>`,
+    className:'',iconSize:[20,20],iconAnchor:[10,10],popupAnchor:[0,-12]
+  });
+}
+
+function makeFromagerieIcon(siege){
+  if(siege) return L.divIcon({
+    html:`<div style="background:#6b7280;width:24px;height:24px;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,0.6);border:2px solid #9ca3af">🏢</div>`,
+    className:'',iconSize:[24,24],iconAnchor:[12,12],popupAnchor:[0,-14]
+  });
+  return L.divIcon({
+    html:`<div style="background:#f5c842;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;box-shadow:0 0 0 3px #e8872a,0 3px 10px rgba(0,0,0,0.7);border:2px solid #fff8dc">🧀</div>`,
+    className:'',iconSize:[34,34],iconAnchor:[17,17],popupAnchor:[0,-19]
+  });
+}
+
+// ── Init map ──
+const map=L.map('map').setView([46.5,2.5],6);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{
+  attribution:'© OpenStreetMap © CARTO',maxZoom:18
+}).addTo(map);
+
+// Add fromageries
+for(const f of fromageries){
+  const m=L.marker([f.lat,f.lng],{icon:makeFromagerieIcon(f.siege),zIndexOffset:2000}).addTo(map);
+  m.bindPopup(`
+    <div style="font-family:'Segoe UI',sans-serif;min-width:195px">
+      <div style="font-weight:700;color:#1a0a00;font-size:0.95rem">${f.siege?'🏢':'🧀'} ${f.name}</div>
+      <div style="color:#7c4a00;font-size:0.78rem;margin-top:3px">${f.dept}</div>
+      <div style="color:#555;font-size:0.8rem;margin-top:4px;font-style:italic">${f.detail}</div>
+    </div>
+  `);
+}
+
+// Draw radius circles around each fromagerie (50 km)
+for(const f of fromageries){
+  if(!f.siege){
+    L.circle([f.lat,f.lng],{
+      radius:50000,
+      color:'#f5c842',weight:1,opacity:0.25,
+      fillColor:'#f5c842',fillOpacity:0.04,
+      dashArray:'5,8'
+    }).addTo(map);
+  }
+}
+
+// ── Geocode & add villages ──
+const fill=document.getElementById('progress-fill');
+const progText=document.getElementById('progress-text');
+
+let allResults=[];
+
+async function geocode(name,dept){
+  const clean=name.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  try{
+    const r=await fetch(`https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(clean)}&codeDepartement=${dept}&fields=centre&format=json&limit=1`);
+    const data=await r.json();
+    if(data.length&&data[0].centre) return[data[0].centre.coordinates[1],data[0].centre.coordinates[0]];
+  }catch(e){}
+  return null;
+}
+
+function rowHTML(v,i){
+  const c=colorDist(v.dist);
+  return `<div class="row-item">
+    <div>
+      <span class="row-name">${v.name}</span>${v.reseau?'<span class="reseau-tag">réseau</span>':''}
+      <div class="row-sub">${v.fromagerie.name.replace('Fromagerie de ','').replace('Siège social ','')}</div>
+    </div>
+    <span class="dist-badge" style="color:${c}">${v.dist} km</span>
+  </div>`;
+}
+
+async function loadAll(){
+  const total=villages.length;
+  for(let i=0;i<total;i++){
+    const[name,dept,reseau]=villages[i];
+    const coords=await geocode(name,dept);
+    if(coords){
+      const[lat,lng]=coords;
+      const{fromagerie,dist}=nearest(lat,lng);
+      allResults.push({name,dept,lat,lng,dist,fromagerie,reseau});
+      const m=L.marker([lat,lng],{icon:makeCafeIcon(dist,reseau),zIndexOffset:reseau?1000:0}).addTo(map);
+      const c=colorDist(dist);
+      const badge=reseau?`<span style="background:#a855f7;color:white;font-size:0.7rem;font-weight:700;padding:1px 6px;border-radius:8px;margin-left:4px">★ Café du réseau</span>`:'';
+      m.bindPopup(`
+        <div style="font-family:'Segoe UI',sans-serif;min-width:200px">
+          <div style="font-weight:700;color:#1a0a00;font-size:0.95rem">${reseau?'★':'☕'} ${name} ${badge}</div>
+          <div style="color:#7c4a00;font-size:0.75rem;margin:3px 0">Dép. ${dept}</div>
+          <hr style="border:none;border-top:1px solid #ddd;margin:5px 0">
+          <div style="font-size:0.82rem;color:#1a0a00">
+            🧀 Fromagerie la + proche :<br>
+            <b>${fromagerie.name}</b><br>
+            <span style="color:#888;font-size:0.75rem">${fromagerie.dept}</span><br>
+            <span style="font-size:1.05rem;font-weight:700;color:${c}">${dist} km</span>
+          </div>
+        </div>
+      `);
+    }
+    fill.style.width=Math.round(((i+1)/total)*100)+'%';
+    progText.textContent=`${i+1} / ${total} villages — ${allResults.length} trouvés`;
+  }
+
+  document.getElementById('loading').style.display='none';
+  allResults.sort((a,b)=>a.dist-b.dist);
+
+  document.getElementById('panel-reseau').innerHTML=
+    allResults.filter(v=>v.reseau).map((v,i)=>rowHTML(v,i)).join('') || '<div style="color:#9ca3af">Aucun trouvé</div>';
+
+  document.getElementById('panel-all').innerHTML=
+    allResults.slice(0,10).map((v,i)=>rowHTML(v,i)).join('');
+}
+
+loadAll();
+</script>
+</body>
+</html>
